@@ -31,6 +31,9 @@ player.autoplay(true);
   },
   cancel: () => {
     console.log('cancel');
+  },
+  hasNext: () => {
+    return true;
   }
 });
 

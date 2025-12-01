@@ -13,28 +13,38 @@ const Component = videojs.getComponent('Component');
  * @returns The HTML for the upnext template.
  */
 const getUpnextTemplate = (options: VideoJsUpnextPluginOptions) => {
-  return `
-<div class="vjs-upnext-overlay"></div>
-<div class="vjs-upnext-container">  
- 
-  <div class="vjs-upnext-header-container"><span class="vjs-upnext-header-title">${options.headText}</span></div>
-  <div class="vjs-play-next-container">
+  const defaultContent = `
+  <div class="vjs-play-next-container" data-vjs-upnext-play>
     <div class="vjs-play-next-banner-container">
       <div class="img"></div>
-    </div> 
+    </div>
     <div class="vjs-upnext-title">${options.getTitle()}</div>
-    <div class="vjs-upnext-progress-container">
+    <div class="vjs-upnext-progress-container" data-vjs-upnext-progress>
       <svg viewBox="0 0 90 90" preserveAspectRatio="xMinYMin meet">
         <circle class="vjs-upnext-progress-circle-background" cx="40" cy="40" r="40"></circle>
         <circle id="vjs-upnext-progress-circle" class="vjs-upnext-progress-circle" cx="40" cy="40" r="40"></circle>
           <svg viewBox="0 0 24 24" width="60" height="80">
             <path transform="rotate(90 12 12) translate(1,-4)" fill="#fff" d="M8 5v14l11-7z"></path>
-          </svg>          
-      </svg> 
-    </div>    
+          </svg>
+      </svg>
+    </div>
   </div>
-   <div class="vjs-upnext-cancel-button"><a title="${options.cancelText}">x</a></div>
-</div> 
+  `;
+
+  const replayContent = `
+  <div class="vjs-upnext-replay" data-vjs-upnext-replay>
+    Replay
+  </div>
+  `;
+
+  return `
+<div class="vjs-upnext-overlay"></div>
+<div class="vjs-upnext-container" data-vjs-upnext-container>
+
+  <div class="vjs-upnext-header-container"><span class="vjs-upnext-header-title">${options.headText}</span></div>
+  ${options.hasNext() ? defaultContent : replayContent}
+  <div class="vjs-upnext-cancel-button" data-vjs-upnext-cancel><a title="${options.cancelText}">x</a></div>
+</div>
     `;
 };
 
@@ -53,28 +63,33 @@ export class UpnextCard extends Component {
   pluginOptions: VideoJsUpnextPluginOptions;
 
   /**
-   * CSS selectors for the upnext controls.
+   * Data selectors for the upnext controls.
    */
   controlSelectors = {
     /**
      * The upnext container selector.
      */
-    upnextContainer: '.vjs-upnext-container',
+    upnextContainer: '[data-vjs-upnext-container]',
 
     /**
-     * The upnext cancel button selector.
+     * The upnext cancel button attribute name.
      */
-    upnextCancel: '.vjs-upnext-cancel-button',
+    upnextCancel: '[data-vjs-upnext-cancel]',
 
     /**
-     * The play next container selector.
+     * The play next container attribute name.
      */
-    upnextPlayContainer: '.vjs-play-next-container',
+    upnextPlayContainer: '[data-vjs-upnext-play]',
 
     /**
-     * The upnext progress circle selector.
+     * The play next container attribute name.
      */
-    upnextProgressCircle: 'vjs-upnext-progress-circle'
+    upnextReplay: 'data-vjs-upnext-replay',
+
+    /**
+     * The upnext progress circle attribute name.
+     */
+    upnextProgress: '[data-vjs-upnext-progress]'
   };
 
   /**
@@ -130,43 +145,65 @@ export class UpnextCard extends Component {
   };
 
   /**
+   * Replay the current video and remove the upnext control.
+   * @param upnextContainer - The upnext control element to be removed.
+   */
+  private replay = (upnextContainer: HTMLDivElement) => {
+    const { pluginOptions, removeUpnextControl } = this;
+
+    pluginOptions.replay();
+    removeUpnextControl(upnextContainer);
+  };
+
+  /**
    * Handles the "ended" event on the video player. Displays the upnext card and starts the countdown timer
    * until the next video plays.
    */
   private handleVideoEnded = () => {
     console.log('Video ended');
 
-    const { videoJsPlayer, pluginOptions, toggleControls, removeUpnextControl, controlSelectors, playNext } = this;
+    const { videoJsPlayer, pluginOptions } = this;
 
     // Create the upnext card element
     const upnextContainer = document.createElement('div');
     upnextContainer.innerHTML = getUpnextTemplate(pluginOptions);
     upnextContainer.style.setProperty('--video-image-url', `url(${pluginOptions.getVideoImageUrl()})`);
     videoJsPlayer.el().appendChild(upnextContainer);
+    this.setupInteractions(upnextContainer);
+  };
 
-    // Set the animation duration of the progress circle
-    const circle = document.getElementById(this.controlSelectors.upnextProgressCircle) as SVGCircleElement | null;
-    if (!circle) {
-      return;
+  /**
+   * Set up the behaviours and listeners for the upnext control.
+   *
+   * @param upnextContainer - The upnext control element.
+   * @returns void
+   */
+  private setupInteractions = (upnextContainer: HTMLDivElement) => {
+    const { pluginOptions, toggleControls, removeUpnextControl, controlSelectors, playNext, replay } = this;
+
+    if (pluginOptions.hasNext()) {
+      // Set the animation duration of the progress circle
+      const progress = upnextContainer.querySelector(this.controlSelectors.upnextProgress) as SVGCircleElement | null;
+      if (progress) {
+        progress.style.setProperty('--progress-animation-duration', `${pluginOptions.interval}s`);
+        console.log('animateProgressCircle');
+      }
+
+      // Start the countdown timer until the next video plays
+      this.timeoutId = setTimeout(() => {
+        playNext(upnextContainer);
+      }, pluginOptions.interval * 1000);
     }
-    circle.style.setProperty('--progress-animation-duration', `${pluginOptions.interval}s`);
-
-    // Start the countdown timer until the next video plays
-    this.timeoutId = setTimeout(() => {
-      playNext(upnextContainer);
-    }, pluginOptions.interval * 1000);
-
-    console.log('animateProgressCircle');
 
     // Hide the controls during the countdown
     toggleControls(false);
 
     // Handle click events on the close button of the upnext card
-    const nextClose = upnextContainer.querySelector(controlSelectors.upnextCancel);
-    if (nextClose) {
+    const closeElement = upnextContainer.querySelector(controlSelectors.upnextCancel);
+    if (closeElement) {
       // Cancel the timeout using the ID
 
-      nextClose.addEventListener('click', () => {
+      closeElement.addEventListener('click', () => {
         console.log('Close clicked');
         pluginOptions.cancel();
         removeUpnextControl(upnextContainer);
@@ -174,12 +211,21 @@ export class UpnextCard extends Component {
     }
 
     // Handle click events on the play next button of the upnext card
-    const playNextContainer = upnextContainer.querySelector(controlSelectors.upnextPlayContainer);
-    if (playNextContainer) {
+    const playNextElement = upnextContainer.querySelector(controlSelectors.upnextPlayContainer);
+    if (playNextElement) {
       // Cancel the timeout using the ID
-      playNextContainer.addEventListener('click', () => {
+      playNextElement.addEventListener('click', () => {
         console.log('Play next clicked');
         playNext(upnextContainer);
+      });
+    }
+
+    // Handle click events on the replay button of the upnext card
+    const replayElement = upnextContainer.querySelector(`[${controlSelectors.upnextReplay}]`);
+    if (replayElement) {
+      replayElement.addEventListener('click', () => {
+        replay(upnextContainer);
+        removeUpnextControl(upnextContainer);
       });
     }
   };
@@ -215,10 +261,16 @@ export class VideoJsUpnextPlugin extends Plugin {
     playNext: function (): void {
       throw new Error('Function not implemented.');
     },
+    replay(): void {
+      throw new Error('Function not implemented.');
+    },
     cancel: function (): void {
       throw new Error('Function not implemented.');
     },
     getVideoImageUrl: function (): string {
+      throw new Error('Function not implemented.');
+    },
+    hasNext(): boolean {
       throw new Error('Function not implemented.');
     }
   };
@@ -291,6 +343,11 @@ export interface VideoJsUpnextPluginOptions {
    */
   getVideoImageUrl: () => string;
   /**
+   * A function that returns whether there is a next video available.
+   * When false, the replay button is shown instead of play next.
+   */
+  hasNext: () => boolean;
+  /**
    * A function to call when the "play next" button in the Up Next card is clicked.
    */
   playNext: () => void;
@@ -298,6 +355,10 @@ export interface VideoJsUpnextPluginOptions {
    * A function to call when the Up Next card is closed or cancelled.
    */
   cancel: () => void;
+  /**
+   * A function to call when the replay button in the Up Next card is clicked.
+   */
+  replay: () => void;
 }
 
 // console.log(videojs.getPlugins());
